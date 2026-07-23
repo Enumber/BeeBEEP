@@ -209,6 +209,7 @@ GuiMain::GuiMain( QWidget *parent )
   mp_actCloseAskEveryTime = 0;
   mp_actCloseMinimizeToTray = 0;
   mp_actCloseQuit = 0;
+  mp_actClickThrough = 0;
   m_userSelectOffline = false;
   m_prevActivatedState = true;
   m_coreIsConnecting = false;
@@ -569,23 +570,40 @@ void GuiMain::toggleWindowSize()
   applyFixedWindowSize( !m_windowIsWide );
 }
 
-void GuiMain::applyWindowOpacity( int opacity_percent, bool persist )
+void GuiMain::applyClickThroughTransparent( bool enabled, bool persist )
 {
-  // 下限 30%：再透明就基本看不见窗口了，避免用户不小心把自己"弄丢"。
-  int p = qBound( 30, opacity_percent, 100 );
-  setWindowOpacity( p / 100.0 );
+  // Opaque (default): full opacity, receives input.
+  // Transparent (click-through): visible but semi-transparent, desktop clicks pass through.
+  const bool was_visible = isVisible();
+  const QPoint pos = this->pos();
+  const QSize sz = this->size();
+  Qt::WindowFlags flags = windowFlags();
+  if( enabled )
+    flags |= Qt::WindowTransparentForInput;
+  else
+    flags &= ~Qt::WindowTransparentForInput;
+  setWindowFlags( flags );
+  setWindowOpacity( enabled ? 0.45 : 1.0 );
+  move( pos );
+  resize( sz );
+  if( was_visible )
+    show();
+  if( mp_actClickThrough )
+    mp_actClickThrough->setChecked( enabled );
   if( persist )
   {
-    QSettings opacity_settings( QSettings::IniFormat, QSettings::UserScope, "BeeBEEP", "beebeep-ui" );
-    opacity_settings.setValue( "WindowOpacityPercent", p );
+    QSettings ui_settings( QSettings::IniFormat, QSettings::UserScope, "BeeBEEP", "beebeep-ui" );
+    ui_settings.setValue( QLatin1String( "ClickThroughTransparent" ), enabled );
+    // Migrate away from the old percentage opacity key (ignored from now on).
+    ui_settings.remove( QLatin1String( "WindowOpacityPercent" ) );
   }
 }
 
-void GuiMain::setWindowOpacityFromAction()
+void GuiMain::setClickThroughTransparentFromAction()
 {
   QAction* act = qobject_cast<QAction*>( sender() );
   if( act )
-    applyWindowOpacity( act->data().toInt(), true );
+    applyClickThroughTransparent( act->isChecked(), true );
 }
 
 void GuiMain::updateWideSplitterSizes()
@@ -1627,10 +1645,8 @@ void GuiMain::createMenus()
   act->setCheckable( true );
   act->setChecked( Settings::instance().useFontEmoticons() );
   act->setData( 31 );
-  act = mp_menuChatSettings->addAction( tr( "Show chat toolbar" ), this, SLOT( settingsChanged() ) );
-  act->setCheckable( true );
-  act->setChecked( Settings::instance().showChatToolbar() );
-  act->setData( 42 );
+  // Dropped: "Show chat toolbar" (WeChat input row replaced it) and inactive floating-chat
+  // opacity % (superseded by Opaque / click-through on the main window).
   mp_menuChatSettings->addSeparator();
   act = mp_menuChatSettings->addAction( tr( "Send offline messages also to chat with all users" ), this, SLOT( settingsChanged() ) );
   act->setCheckable( true );
@@ -1640,10 +1656,6 @@ void GuiMain::createMenus()
   act->setCheckable( true );
   setChatMessagesToShowInAction( act );
   act->setData( 27 );
-  act = mp_menuChatSettings->addAction( "", this, SLOT( settingsChanged() ) );
-  act->setCheckable( true );
-  act->setData( 71 );
-  setChatInactiveWindowOpacityLevelInAction( act );
   mp_menuChatSettings->addSeparator();
   QMenu* menu_on_sending_message = mp_menuChatSettings->addMenu( tr( "On sending message" ) + QString( "..." ) );
   menu_on_sending_message->setIcon( IconManager::instance().icon( "send.png" ) );
@@ -2031,6 +2043,8 @@ void GuiMain::createMenus()
   mp_menuTrayIcon->addSeparator();
   mp_menuTrayIcon->addAction( mp_actViewNewMessage );
   mp_menuTrayIcon->addSeparator();
+  // Click-through toggle also lives here so the user can turn it off when the window ignores clicks.
+  // Action itself is created in createToolAndMenuBars(); inserted below once available.
   mp_menuTrayIcon->addAction( IconManager::instance().icon( "quit.png" ), tr( "Quit" ), this, SLOT( forceShutdown() ) );
 
   mp_trayIcon->setContextMenu( mp_menuTrayIcon );
@@ -2063,25 +2077,28 @@ void GuiMain::createToolAndMenuBars()
   menu_more->addAction( IconManager::instance().icon( "settings.png" ), tr( "Settings" ) + QString( "..." ), this, SLOT( showSettingsWindow() ) );
   menu_more->addAction( IconManager::instance().icon( "info.png" ), tr( "Help" ) + QString( "..." ), this, SLOT( showHelpWindow() ) );
 
-  // 右上角"+"里的窗口透明度设置：一组预设档位，选中即时生效并记住，下次启动自动恢复。
+  // Binary window mode: Opaque (default) vs Transparent click-through. Old WindowOpacityPercent ignored.
   menu_more->addSeparator();
-  bool opacity_is_cn = ( Settings::instance().language() == "cn" || Settings::instance().language() == "tw" );
-  QMenu* menu_opacity = menu_more->addMenu( opacity_is_cn ? QString::fromUtf8( "窗口透明度" ) : tr( "Window opacity" ) );
-  QActionGroup* opacity_group = new QActionGroup( menu_opacity );
-  QSettings opacity_settings( QSettings::IniFormat, QSettings::UserScope, "BeeBEEP", "beebeep-ui" );
-  int current_opacity = opacity_settings.value( "WindowOpacityPercent", 100 ).toInt();
-  const int opacity_levels[] = { 100, 95, 90, 85, 80, 70, 60 };
-  for( unsigned int oi = 0; oi < sizeof( opacity_levels ) / sizeof( int ); ++oi )
+  bool click_is_cn = ( Settings::instance().language() == "cn" || Settings::instance().language() == "tw" );
+  QSettings ui_settings( QSettings::IniFormat, QSettings::UserScope, "BeeBEEP", "beebeep-ui" );
+  const bool click_through = ui_settings.value( QLatin1String( "ClickThroughTransparent" ), false ).toBool();
+  mp_actClickThrough = new QAction( click_is_cn ? QString::fromUtf8( "透明（点击穿透）" )
+                                                : tr( "Transparent (click-through)" ), this );
+  mp_actClickThrough->setCheckable( true );
+  mp_actClickThrough->setChecked( click_through );
+  connect( mp_actClickThrough, SIGNAL( triggered() ), this, SLOT( setClickThroughTransparentFromAction() ) );
+  menu_more->addAction( mp_actClickThrough );
+  // Tray menu needs the same toggle (window ignores clicks while click-through is on).
+  if( mp_menuTrayIcon )
   {
-    int lvl = opacity_levels[ oi ];
-    QAction* act_op = menu_opacity->addAction( QString( "%1%" ).arg( lvl ) );
-    act_op->setCheckable( true );
-    act_op->setData( lvl );
-    act_op->setChecked( lvl == current_opacity );
-    opacity_group->addAction( act_op );
-    connect( act_op, SIGNAL( triggered() ), this, SLOT( setWindowOpacityFromAction() ) );
+    QList<QAction*> tray_acts = mp_menuTrayIcon->actions();
+    QAction* quit_act = tray_acts.isEmpty() ? 0 : tray_acts.last();
+    if( quit_act )
+      mp_menuTrayIcon->insertAction( quit_act, mp_actClickThrough );
+    else
+      mp_menuTrayIcon->addAction( mp_actClickThrough );
   }
-  applyWindowOpacity( current_opacity, false );
+  applyClickThroughTransparent( click_through, false );
 
   mp_btnMoreMain->setMenu( menu_more );
 
@@ -4463,59 +4480,37 @@ void GuiMain::onManualForkUpdateFinished()
   bool had_error = fork_updater->hasError();
   fork_updater->deleteLater();
 
+  // Manual check: only brief feedback for errors / already-latest. Download / staged /
+  // unwritable paths stay silent (or open the download page with no Yes/No).
   if( had_error || latest.isEmpty() )
   {
     QMessageBox::information( this, Settings::instance().programName(),
-      is_cn ? QString::fromUtf8( "\346\237\245\344\270\215\345\210\260\346\233\264\346\226\260\344\277\241\346\201\257\343\200\202\345\217\257\350\203\275\346\230\257\346\262\241\350\201\224\347\275\221\357\274\214\346\210\226\350\200\205 GitHub \346\232\202\346\227\266\351\231\220\346\265\201\344\272\206\357\274\214\347\250\215\345\220\216\345\206\215\350\257\225\343\200\202" )
-            : tr( "Could not reach the update server. You may be offline, or GitHub may be rate-limiting; try again later." ) );
+      is_cn ? QString::fromUtf8( "查不到更新。" )
+            : tr( "Update check failed." ) );
     return;
   }
 
   if( !ForkUpdater::isNewerThanCurrent( latest ) )
   {
     QMessageBox::information( this, Settings::instance().programName(),
-      is_cn ? QString::fromUtf8( "\345\267\262\347\273\217\346\230\257\346\234\200\346\226\260\347\211\210\346\234\254\357\274\210%1\357\274\211\343\200\202" ).arg( current_version )
-            : tr( "You are on the latest version (%1)." ).arg( current_version ) );
+      is_cn ? QString::fromUtf8( "已是最新（%1）。" ).arg( current_version )
+            : tr( "Up to date (%1)." ).arg( current_version ) );
     return;
   }
 
-  // 到这里说明确实有新版。分三种情况：
-  //   ① 已经下好了 —— 告诉用户"退出就生效"，不用他做任何事；
-  //   ② 能自动装 —— 让它去后台下，同样退出时生效；
-  //   ③ 装不了（安装目录不可写，比如装在 /opt 而当前不是 root）——
-  //      **绝不提权**，只把下载页给他，让他自己 sudo 跑 install.sh。
-  QString staged = ForkSelfUpdate::stagedVersion();
-  if( !staged.isEmpty() )
-  {
-    QMessageBox::information( this, Settings::instance().programName(),
-      is_cn ? QString::fromUtf8( "新版本 %1 已经下载好了。\n\n下次退出程序时会自动装上，再打开就是新版，不用你做任何事。" ).arg( staged )
-            : tr( "Version %1 has already been downloaded.\n\n"
-                  "It will be installed automatically the next time you quit; nothing else for you to do." ).arg( staged ) );
+  // Already staged for install-on-quit: silent.
+  if( !ForkSelfUpdate::stagedVersion().isEmpty() )
     return;
-  }
 
+  // Writable install dir: start background download with no dialog.
   if( ForkSelfUpdate::isSupportedPlatform() && ForkSelfUpdate::installDirectoryIsWritable() )
   {
     beeCore->startForkSelfUpdate( latest, fork_download_url );
-    QMessageBox::information( this, Settings::instance().programName(),
-      is_cn ? QString::fromUtf8( "有新版本：%1（当前 %2）。\n\n正在后台下载，下载好之后会在你退出程序时自动装上，再打开就是新版。整个过程不会打断你聊天。" ).arg( latest, current_version )
-            : tr( "New version available: %1 (you have %2).\n\n"
-                  "It is downloading in the background and will be installed when you quit the program. "
-                  "Your chats are not interrupted." ).arg( latest, current_version ) );
     return;
   }
 
-  QString question = is_cn
-    ? QString::fromUtf8( "有新版本：%1（当前 %2）。\n\n"
-                         "这台机器上的安装目录当前用户写不了（多半是装在 /opt 之类的系统目录），所以没法自动更新。\n"
-                         "可以下载新版后用 sudo 跑一次 install.sh。现在打开下载页面吗？" ).arg( latest, current_version )
-    : tr( "New version available: %1 (you have %2).\n\n"
-          "The install directory is not writable by this user (it is probably a system location such as /opt), "
-          "so it cannot update itself. You can download it and run install.sh with sudo.\n"
-          "Open the download page now?" ).arg( latest, current_version );
-
-  if( QMessageBox::question( this, Settings::instance().programName(), question,
-                             QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes ) == QMessageBox::Yes )
+  // Unwritable: open the release page without asking.
+  if( !release_url.isEmpty() )
     openWebUrl( release_url );
 }
 
@@ -4819,41 +4814,17 @@ void GuiMain::showAddUser()
 
 void GuiMain::showChatSettingsMenu()
 {
+  // WeChat bubbles already own layout (no names / no merge / centered timestamps), so the
+  // old compact / group-by-user / name-color toggles are dead — keep only options that still apply.
   mp_menuChat->clear();
   QAction* act = mp_menuChat->addAction( tr( "Use RTL mode to show text" ), this, SLOT( settingsChanged() ) );
   act->setCheckable( true );
   act->setChecked( Settings::instance().showTextInModeRTL() );
   act->setData( 55 );
-  mp_menuChat->addSeparator();
-  act = mp_menuChat->addAction( tr( "Show the chat in compact view mode" ), this, SLOT( settingsChanged() ) );
-  act->setCheckable( true );
-  act->setChecked( Settings::instance().chatCompact() );
-  act->setData( 1 );
-  act = mp_menuChat->addAction( tr( "Show the timestamp" ), this, SLOT( settingsChanged() ) );
-  act->setCheckable( true );
-  act->setChecked( Settings::instance().chatShowMessageTimestamp() );
-  act->setData( 3 );
   act = mp_menuChat->addAction( tr( "Show the time with the AM/PM notation" ), this, SLOT( settingsChanged() ) );
   act->setCheckable( true );
   act->setChecked( Settings::instance().useMessageTimestampWithAP() );
   act->setData( 76 );
-  act = mp_menuChat->addAction( tr( "Show messages grouped by user" ), this, SLOT( settingsChanged() ) );
-  act->setCheckable( true );
-  act->setChecked( Settings::instance().showMessagesGroupByUser() );
-  act->setData( 13 );
-  act = mp_menuChat->addAction( tr( "Show your name instead of 'You'" ), this, SLOT( settingsChanged() ) );
-  act->setCheckable( true );
-  act->setChecked( Settings::instance().chatUseYourNameInsteadOfYou() );
-  act->setData( 41 );
-  if( mp_actShowUserFullName->isChecked() )
-  {
-    mp_menuChat->addAction( mp_actShowUserFullName );
-    mp_menuChat->addAction( mp_actShowUserFirstNameFirstInFullName );
-  }
-  act = mp_menuChat->addAction( tr( "Show username's color" ), this, SLOT( settingsChanged() ) );
-  act->setCheckable( true );
-  act->setChecked( Settings::instance().chatUseColoredUserNames() );
-  act->setData( 67 );
   mp_menuChat->addSeparator();
   act = mp_menuChat->addAction( tr( "Show emoticons" ), this, SLOT( settingsChanged() ) );
   act->setCheckable( true );

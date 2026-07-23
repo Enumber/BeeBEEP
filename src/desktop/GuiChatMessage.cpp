@@ -73,12 +73,22 @@ QString GuiChatMessage::datetimestampToString( const ChatMessage& cm, bool show_
 // WeChat-style bubbles: green for your own messages; received messages use a white fill
  // plus a light border so they stay visible on the chat pane's #FFFFFF background
  // (without the border they look like plain unstyled text).
- // Always keep bubbles separate (never merged) with a small vertical gap.
+ // Always keep bubbles separate (never merged) with a dedicated spacer row — QTextBrowser
+ // collapses CSS margins on tables, so margin alone is not enough.
 static QString bubbleCellStyle( bool is_own_message )
 {
   if( is_own_message )
     return QLatin1String( "background-color:#95EC69;border-radius:12px;" );
   return QLatin1String( "background-color:#F5F5F5;border:1px solid #D9D9D9;border-radius:12px;" );
+}
+
+static QString bubbleVerticalSpacerHtml()
+{
+  // Dedicated spacer table (≥12px). QTextBrowser honors td height better than CSS margin.
+  return QLatin1String(
+    "<table width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\">"
+    "<tr><td height=\"12\" style=\"font-size:1px;line-height:12px;height:12px;\">&nbsp;</td></tr>"
+    "</table>" );
 }
 
 QString GuiChatMessage::centeredTimestampHtml( const ChatMessage& cm )
@@ -159,13 +169,16 @@ QString GuiChatMessage::formatMessage( const User& u, const ChatMessage& cm, VNu
   QString align = is_own_message ? QLatin1String( "right" ) : QLatin1String( "left" );
 
   // max-width caps growth so long unbroken lines wrap instead of overflowing the viewport.
-  QString bubble = QString( "<table cellspacing=\"0\" cellpadding=\"8\" border=\"0\" style=\"max-width:70%;margin:2px 0;\"><tr><td style=\"%1\">%2</td></tr></table>" )
+  // cellpadding on the outer table adds separation QTextBrowser will not strip the way CSS
+  // margin is stripped; trailing spacer row guarantees adjacent same-user bubbles never merge.
+  QString bubble = QString( "<table cellspacing=\"0\" cellpadding=\"8\" border=\"0\" style=\"max-width:70%;\"><tr><td style=\"%1\">%2</td></tr></table>" )
                      .arg( bubbleCellStyle( is_own_message ), text_formatted );
 
   QString spacer_td = QLatin1String( "<td width=\"14%\">&nbsp;</td>" );
   QString content_td = QString( "<td align=\"%1\">%2</td>" ).arg( align, bubble );
 
-  return QLatin1String( "<table width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" style=\"margin:4px 0;\"><tr>" )
+  return bubbleVerticalSpacerHtml()
+         + QLatin1String( "<table width=\"100%\" cellspacing=\"0\" cellpadding=\"2\" border=\"0\"><tr>" )
          + ( is_own_message ? spacer_td + content_td : content_td + spacer_td )
          + QLatin1String( "</tr></table>" );
 }
@@ -193,21 +206,24 @@ QString GuiChatMessage::formatSystemMessage( const ChatMessage& cm, VNumber last
     // System/notice lines (including file-transfer notices) are plain centered text, WeChat
     // notification-style -- deliberately NOT a colored/rounded "card" or bubble like real chat
     // messages get, so they read as system notices rather than something someone said.
-    html_message = QString( "<table width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\"><tr><td align=\"center\"><font size=\"-1\">%1</font></td></tr></table>" ).arg( html_message );
+    html_message = QString( "<table width=\"100%\" cellspacing=\"0\" cellpadding=\"4\" border=\"0\"><tr><td align=\"center\"><font size=\"-1\">%1</font></td></tr></table>" ).arg( html_message );
+    html_message += bubbleVerticalSpacerHtml();
   }
-
-  html_message.append( QLatin1String( "<br>" ) );
+  else
+  {
+    html_message.append( QLatin1String( "<br>" ) );
+  }
 
   if( !use_chat_compact )
   {
     if( cm.type() != ChatMessage::Other && last_user_id != ID_SYSTEM_MESSAGE )
     {
-      html_message.prepend( QLatin1String( "<br>" ) );
+      html_message.prepend( bubbleVerticalSpacerHtml() );
     }
     else
     {
       if( cm.isImportant() )
-        html_message.prepend( QLatin1String( "<br>" ) );
+        html_message.prepend( bubbleVerticalSpacerHtml() );
     }
   }
 

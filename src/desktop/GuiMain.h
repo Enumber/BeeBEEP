@@ -169,7 +169,7 @@ private slots:
   void showAddUser();
   void showChatSettingsMenu();
   void toggleWindowSize();
-  void setWindowOpacityFromAction();
+  void setClickThroughTransparentFromAction();
   void sendBroadcastMessage();
   void enableBroadcastAction();
   void checkUserSelected( VNumber );
@@ -258,7 +258,7 @@ protected:
   void moveEvent( QMoveEvent* );
   QRect clampToAvailableScreen( const QRect& ) const;
   void setChatTitle( const QString& );
-  void applyWindowOpacity( int opacity_percent, bool persist );
+  void applyClickThroughTransparent( bool enabled, bool persist );
   void applyFixedWindowSize( bool wide );
   void updateWideSplitterSizes();
   void updateLayoutMode();
@@ -376,6 +376,7 @@ private:
   QAction* mp_actCloseAskEveryTime;
   QAction* mp_actCloseMinimizeToTray;
   QAction* mp_actCloseQuit;
+  QAction* mp_actClickThrough;
   QAction* mp_actConnect;
   QAction* mp_actDisconnect;
   QAction* mp_actConfigureNetwork;

@@ -23,7 +23,8 @@ several window behaviours:
 - Two window widths (narrow 480 px / wide 960 px), toggled by one button
 - **Restores its exact position** when you shrink it back down
 - **Cannot be dragged off-screen** any more
-- **Window transparency** setting (in the "+" menu), remembered across restarts
+- **Opaque** vs **Transparent (click-through)** (in the "+" menu and tray) — not a %
+  opacity slider; transparent mode lets desktop clicks pass through, remembered across restarts
 - Closing the window **asks: minimize to tray, or quit?** — with "remember my choice"
 - Long chat titles are elided with a tooltip instead of being silently cut off
 - All added Chinese strings have English fallbacks — no mojibake on non-Chinese systems
@@ -118,20 +119,19 @@ This fork checks **its own** GitHub releases — not upstream's. The upstream up
 (*Settings → At startup → Check for new version*) stays off by default here: it points at
 the unmodified original build, which would overwrite this fork if you installed it.
 
-- **Checking.** About 12 seconds after connecting, the program asks GitHub for the latest
-  release of this fork and, if there is a newer one, posts a message in the default chat with
-  a link. Nothing is downloaded and nothing is changed on its own. No network, a timeout,
-  GitHub rate-limiting (403) or a malformed reply are all skipped silently — a failed update
-  check never interrupts chatting.
+- **Automatic (default on).** About 12 seconds after connecting, the program asks GitHub for
+  the latest release of this fork. If a newer Linux package exists and the install directory
+  is writable, it **downloads in the background and replaces the binary on quit** (no chat
+  system message, no desktop notification). Your `beebeep.ini` next to the executable is not
+  part of the archive and is left alone. Failures are skipped silently.
 - **Turning it off.** *Settings → At startup → Check for updates at startup* (on by default).
-  The installer also asks once, and it can be preset non-interactively with
-  `bash install.sh --auto-update` / `--no-auto-update`.
-- **Updating.** *Info → Check for updates...* checks immediately and offers to open the
-  download page. **A running program cannot overwrite its own executable**, so the actual
-  replacement happens outside the app: quit BeeBEEP, then re-run `install.sh` (or unpack the
-  new `linux-x86_64` archive over the install directory). Your `beebeep.ini` — nickname,
-  settings, chat history — sits next to the executable and is not part of the archive, so it
-  survives the replacement.
+  The installer also asks once (`bash install.sh --auto-update` / `--no-auto-update`).
+- **Manual.** *Info → Check for updates...* checks immediately. Writable install dir →
+  silent background download (no Yes/No). Already-staged → silent. Unwritable → opens the
+  download page. Brief dialogs only for network error or already-latest.
+
+If BeeBEEP lives under a root-owned path such as `/opt/...`, in-place replacement needs write
+permission; use `sudo` with `install.sh` or unpack the `linux-x86_64` archive yourself.
 
 ## Known limitations
 

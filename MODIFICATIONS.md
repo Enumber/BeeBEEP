@@ -39,7 +39,7 @@ The goal of this fork is a **WeChat-style interface** for Chinese users, plus se
 ### Window behaviour fixes
 - **Restore position** when switching wide → narrow.
 - **Stay on screen** clamping via `moveEvent`.
-- **Window opacity** submenu (100%–60%).
+- **Opaque / Transparent (click-through)** (replaced the old opacity % submenu).
 - **Close behaviour** ask / minimize to tray / quit.
 
 ### Text / i18n fixes
@@ -70,6 +70,11 @@ The goal of this fork is a **WeChat-style interface** for Chinese users, plus se
 ### Auto dark theme
 - Interface menu adds **Auto dark theme (follow system)** (`UseDarkStyleAuto`): when enabled, dark/light follows the desktop palette (falls back to evening hours on older Qt). Manual “Use the dark theme” clears auto mode.
 
+### Chat bubbles & home status
+- Bubbles: rounded, no display names, never merged; centered timestamps merged for short gaps; hide “Chat with…” headers and other system noise in the chat view (keep text / file / voice / image).
+- “+” opens **Settings** and **Help** as separate windows; Help menu trimmed; maximize title-bar button always on.
+- Home status keeps only the connected / broadcasting lines; news strip hidden; message input grows with text.
+
 ### Contact remark names
 - Local-only remark/alias feature; never sent over the network.
 
@@ -78,6 +83,12 @@ The goal of this fork is a **WeChat-style interface** for Chinese users, plus se
 
 ### Close behaviour & `--hidden`
 - Three-way close-button setting; `--hidden` for autostart.
+
+### UX polish (2026-07-23)
+- Manual “Check for updates”: silent download / staged / open release page; brief dialogs only for error or already-latest (startup check stays fully silent).
+- Chat bubbles: dedicated ≥12px spacer rows so adjacent bubbles never visually merge (QTextBrowser collapses CSS margins).
+- Replaced opacity % submenu with **Opaque** vs **Transparent (click-through)** (`Qt::WindowTransparentForInput`, opacity ~0.45); persisted as `ClickThroughTransparent` in beebeep-ui; tray menu has the same toggle; old `WindowOpacityPercent` ignored.
+- Trimmed dead chat/settings items (compact / name-color / group-by-user / show toolbar / inactive floating opacity, etc.).
 
 ---
 
