@@ -43,6 +43,9 @@ public:
 
   static QString formatSystemMessage( const ChatMessage&, VNumber last_user_id, bool show_timestamp, bool show_datestamp, bool use_chat_compact );
 
+  static QString centeredTimestampHtml( const ChatMessage& );
+  static bool shouldShowCenteredTimestamp( const QDateTime& last_ts, const QDateTime& msg_ts );
+
 };
 
 #endif // BEEBEEP_GUICHATMESSAGE_H

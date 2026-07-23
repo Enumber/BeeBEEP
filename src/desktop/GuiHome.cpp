@@ -29,6 +29,7 @@
 #include "IconManager.h"
 #include "Settings.h"
 #include "ShortcutManager.h"
+#include <QRegExp>
 
 
 GuiHome::GuiHome( QWidget* parent )
@@ -46,6 +47,7 @@ GuiHome::GuiHome( QWidget* parent )
   mp_teSystem->setOpenLinks( false );
 
   mp_lNews->setOpenExternalLinks( true );
+  mp_lNews->hide(); // Fork: hide remote news / copyright strip on the home pane.
 
   mp_menuContext = new QMenu( this );
 
@@ -56,6 +58,16 @@ GuiHome::GuiHome( QWidget* parent )
 bool GuiHome::addSystemMessage( const ChatMessage& cm )
 {
   if( !cm.isSystemActivity() )
+    return false;
+
+  // Keep only the two network status lines on the empty-chat home pane.
+  QString plain = cm.message();
+  plain.replace( QRegExp( QString::fromLatin1( "<[^>]*>" ) ), QString() );
+  const bool keep = plain.contains( QLatin1String( "You are connected" ), Qt::CaseInsensitive )
+                 || plain.contains( QLatin1String( "Broadcasting to" ), Qt::CaseInsensitive )
+                 || plain.contains( QString::fromUtf8( "已经连" ) )
+                 || plain.contains( QString::fromUtf8( "正在广播" ) );
+  if( !keep )
     return false;
 
   QString sys_message = GuiChatMessage::formatSystemMessage( cm, ID_SYSTEM_MESSAGE, Settings::instance().homeShowMessageTimestamp(), false, Settings::instance().chatCompact() );

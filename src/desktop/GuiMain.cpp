@@ -70,6 +70,8 @@
 #include <QCheckBox>
 #include <QPushButton>
 #include <QAbstractButton>
+#include <QDialog>
+#include <QFrame>
 #include "GuiVCard.h"
 #ifdef BEEBEEP_USE_WEBENGINE
   #include "GuiWebView.h"
@@ -366,8 +368,8 @@ void GuiMain::checkWindowFlagsAndShow()
   // Land on the contacts list at startup, not the status/"activities" screen.
   showContactsList();
 
-  if( !Settings::instance().enableMaximizeButton() )
-    setWindowFlags( windowFlags() & ~Qt::WindowMaximizeButtonHint );
+  // Always keep the maximize title-bar button.
+  setWindowFlags( windowFlags() | Qt::WindowMaximizeButtonHint );
 
   Bee::setWindowStaysOnTop( this, Settings::instance().stayOnTop() );
 
@@ -1193,6 +1195,68 @@ void GuiMain::showAbout()
 #endif
 }
 
+static void fillMenuWindow( QWidget* host, QMenu* menu )
+{
+  QVBoxLayout* lay = new QVBoxLayout( host );
+  lay->setContentsMargins( 10, 10, 10, 10 );
+  lay->setSpacing( 4 );
+  foreach( QAction* act, menu->actions() )
+  {
+    if( act->isSeparator() )
+    {
+      QFrame* line = new QFrame( host );
+      line->setFrameShape( QFrame::HLine );
+      line->setFrameShadow( QFrame::Sunken );
+      lay->addWidget( line );
+      continue;
+    }
+    if( act->menu() )
+    {
+      QPushButton* btn = new QPushButton( act->icon(), act->text(), host );
+      QMenu* sub = act->menu();
+      QObject::connect( btn, &QPushButton::clicked, host, [sub, btn]() {
+        sub->exec( btn->mapToGlobal( QPoint( 0, btn->height() ) ) );
+      } );
+      lay->addWidget( btn );
+    }
+    else
+    {
+      QPushButton* btn = new QPushButton( act->icon(), act->text(), host );
+      btn->setCheckable( act->isCheckable() );
+      btn->setChecked( act->isChecked() );
+      QObject::connect( btn, &QPushButton::clicked, act, &QAction::trigger );
+      if( act->isCheckable() )
+        QObject::connect( act, &QAction::toggled, btn, &QPushButton::setChecked );
+      lay->addWidget( btn );
+    }
+  }
+  lay->addStretch();
+}
+
+void GuiMain::showSettingsWindow()
+{
+  QDialog* dlg = new QDialog( this );
+  dlg->setAttribute( Qt::WA_DeleteOnClose );
+  dlg->setWindowTitle( tr( "Settings" ) );
+  dlg->resize( 360, 480 );
+  fillMenuWindow( dlg, mp_menuSettings );
+  dlg->show();
+  dlg->raise();
+  dlg->activateWindow();
+}
+
+void GuiMain::showHelpWindow()
+{
+  QDialog* dlg = new QDialog( this );
+  dlg->setAttribute( Qt::WA_DeleteOnClose );
+  dlg->setWindowTitle( tr( "Help" ) );
+  dlg->resize( 320, 280 );
+  fillMenuWindow( dlg, mp_menuInfo );
+  dlg->show();
+  dlg->raise();
+  dlg->activateWindow();
+}
+
 void GuiMain::showLicense()
 {
   QString license_txt = QLatin1String(
@@ -1293,8 +1357,7 @@ void GuiMain::createMenus()
   mp_menuMain->addSeparator();
   mp_menuMain->addAction( mp_actHelpRequest );
   mp_menuMain->addSeparator();
-  mp_menuMain->addAction( mp_actVCard );
-  mp_menuMain->addSeparator();
+  // Profile/status is edited from the bottom-right status label; no duplicate entry here.
   if( Settings::instance().resourceFolder() != Settings::instance().dataFolder() )
     mp_menuMain->addAction( IconManager::instance().icon( "resource-folder.png" ), tr( "Open your resource folder" )+QString("..."), this, SLOT( openResourceFolder() ) );
   mp_menuMain->addAction( IconManager::instance().icon( "data-folder.png" ), tr( "Open your data folder" )+QString("..."), this, SLOT( openDataFolder() ) );
@@ -1346,10 +1409,7 @@ void GuiMain::createMenus()
   act->setData( 29 );
   // Fork: the old "Close button minimize to tray icon" checkbox (id 11) moved into the
   // three-way "close button behavior" selector in the "On close" menu below.
-  act = mp_menuInterfaceSettings->addAction( tr( "Enable maximize button" ), this, SLOT( settingsChanged() ) );
-  act->setCheckable( true );
-  act->setChecked( Settings::instance().enableMaximizeButton() );
-  act->setData( 28 );
+  // Maximize button is always enabled (window title-bar); no settings toggle.
   mp_menuInterfaceSettings->addSeparator();
   mp_menuInterfaceSettings->addAction( IconManager::instance().icon( "shortcut.png" ), tr( "Shortcuts" ) + QString( "..." ), this, SLOT( editShortcuts() ) );
   mp_menuInterfaceSettings->addAction( IconManager::instance().icon( "language.png" ), tr( "Select language" ) + QString( "..." ), this, SLOT( selectLanguage() ) );
@@ -1940,32 +2000,14 @@ void GuiMain::createMenus()
   context_menu_users->addAction( mp_actShowOnlineUsersOnly );
   mp_userList->setContextMenuUsers( context_menu_users );
 
-  /* Help Menu */
+  /* Help Menu — keep About / License / Updates / telemetry; drop donate/tips/FAQ/upstream ads. */
   mp_menuInfo = new QMenu( tr("?" ), this );
-  mp_menuInfo->addAction( IconManager::instance().icon( "donate.png" ), tr( "Donate for %1" ).arg( Settings::instance().programName() ) + QString( "..." ), this, SLOT( openDonationPage() ) );
-  mp_menuInfo->addSeparator();
   mp_menuInfo->addAction( mp_actAbout );
   mp_menuInfo->addAction( IconManager::instance().icon( "license.png" ), tr( "Show %1's license..." ).arg( Settings::instance().programName() ), this, SLOT( showLicense() ) );
-  act = mp_menuInfo->addAction( IconManager::instance().icon( "qt.png" ), tr( "Qt Library..." ), this, SLOT( showAboutQt() ) );
-  act->setMenuRole( QAction::AboutQtRole );
   mp_menuInfo->addSeparator();
-  mp_menuInfo->addAction( IconManager::instance().icon( "beebeep.png" ), tr( "Open %1 official website..." ).arg( Settings::instance().programName() ), this, SLOT( openWebSite() ) );
-  // Fork: 原来这条是打开 beebeep.net 的版本检查页（指向没改过的原版）。
-  // 换成真去查本改版自己的 GitHub Release。
   mp_menuInfo->addAction( IconManager::instance().icon( "update.png" ),
-                          menu_is_cn ? QString::fromUtf8( "\347\216\260\345\234\250\346\243\200\346\237\245\346\233\264\346\226\260..." )
+                          menu_is_cn ? QString::fromUtf8( "现在检查更新..." )
                                      : tr( "Check for updates..." ), this, SLOT( checkForkUpdate() ) );
-  mp_menuInfo->addAction( IconManager::instance().icon( "plugin.png" ), tr( "Download plugins..." ), this, SLOT( openDownloadPluginPage() ) );
-  mp_menuInfo->addSeparator();
-  mp_menuInfo->addAction( IconManager::instance().icon( "info.png" ), tr( "Help online..." ), this, SLOT( openHelpPage() ) );
-  mp_menuInfo->addAction( IconManager::instance().icon( "tip.png" ), tr( "Show tips..." ), this, SLOT( showTipOfTheDay() ) );
-  mp_menuInfo->addAction( IconManager::instance().icon( "chat-small.png" ), tr( "Read FAQ..." ), this, SLOT( showFaq() ) );
-  mp_menuInfo->addAction( IconManager::instance().icon( "fact.png" ), tr( "Discover the fact of the day..." ), this, SLOT( showFactOfTheDay() ) );
-  mp_menuInfo->addSeparator();
-  mp_menuInfo->addAction( IconManager::instance().icon( "star.png" ), tr( "Information about %1..." ).arg( "Marco Mastroddi" ), this, SLOT( openDeveloperWebSite() ) );
-  // Fork: 这个开关在上游被 #ifdef BEEBEEP_DEBUG 包着，正式构建里看不到，
-  // 于是"每天往 Google Analytics 发一次匿名统计"既没有告知、也无法关闭。
-  // 现在把它放进正式版菜单，并且默认是关的（见 Settings.cpp 的 m_postUsageStatistics）。
   mp_menuInfo->addSeparator();
   bool stats_is_cn = ( Settings::instance().language() == "cn" || Settings::instance().language() == "tw" );
   act = mp_menuInfo->addAction( stats_is_cn ? QString::fromUtf8( "发送匿名使用统计（默认关闭）" )
@@ -2017,8 +2059,9 @@ void GuiMain::createToolAndMenuBars()
   menu_more->addAction( mp_actViewFileSharing );
   menu_more->addSeparator();
   menu_more->addMenu( mp_menuMain );
-  menu_more->addMenu( mp_menuSettings );
-  menu_more->addMenu( mp_menuInfo );
+  // Settings / Help open as their own windows (not nested popup menus).
+  menu_more->addAction( IconManager::instance().icon( "settings.png" ), tr( "Settings" ) + QString( "..." ), this, SLOT( showSettingsWindow() ) );
+  menu_more->addAction( IconManager::instance().icon( "info.png" ), tr( "Help" ) + QString( "..." ), this, SLOT( showHelpWindow() ) );
 
   // 右上角"+"里的窗口透明度设置：一组预设档位，选中即时生效并记住，下次启动自动恢复。
   menu_more->addSeparator();

@@ -259,41 +259,8 @@ bool Core::start()
   dispatchSystemMessage( ID_DEFAULT_CHAT, ID_LOCAL_USER, tr( "%1 You are connected to %2 Network." ).arg( IconManager::instance().toHtml( "network-connected.png", "*C*" ),
                          Settings::instance().programName() ), DispatchToChat, ChatMessage::Connection, false );
 
-  if( Settings::instance().disableConnectionSocketEncryption() )
-  {
-    QString sys_msg = QString( "%1 %2" ).arg( IconManager::instance().toHtml( "encryption-disabled.png", "*!*" ), tr( "End-to-end encryption is disabled" ) );
-    if( Settings::instance().allowEncryptedConnectionsAlso() )
-      sys_msg += QString( " (%1)" ).arg( tr( "but encrypted connections allowed" ) );
-    sys_msg += QString( "." );
-    dispatchSystemMessage( ID_DEFAULT_CHAT, ID_LOCAL_USER, sys_msg, DispatchToChat, ChatMessage::Connection, false );
-  }
-  else
-  {
-    if( Settings::instance().allowNotEncryptedConnectionsAlso() )
-    {
-      QString sys_msg = QString( "%1 %2 (%3)." ).arg( IconManager::instance().toHtml( "warning.png", "*!*" ), tr( "End-to-end encryption is enabled" ), tr( "but not encrypted connections allowed" ) );
-      dispatchSystemMessage( ID_DEFAULT_CHAT, ID_LOCAL_USER, sys_msg, DispatchToChat, ChatMessage::Connection, false );
-    }
-  }
-
-
-  if( Settings::instance().allowOnlyHostAddressesFromHostsIni() )
-  {
-    dispatchSystemMessage( ID_DEFAULT_CHAT, ID_LOCAL_USER,
-                           tr( "%1 %2 accepts incoming connections only from the IP addresses present in the HOSTS file." )
-                           .arg( IconManager::instance().toHtml( "firewall.png", "*I*" ), Settings::instance().programName() ),
-                           DispatchToChat, ChatMessage::Connection, false );
-    qDebug() << "Connections are accepted only from these host addresses:" << qPrintable( Settings::instance().broadcastAddressesInFileHosts().join( ", " ) );
-  }
-
-  if( Settings::instance().acceptConnectionsOnlyFromWorkgroups() && !Settings::instance().localUser().workgroups().isEmpty() )
-  {
-    dispatchSystemMessage( ID_DEFAULT_CHAT, ID_LOCAL_USER,
-                           tr( "%1 You have selected to join only in these workgroups: %2" )
-                           .arg( IconManager::instance().toHtml( "workgroup.png", "*C*" ), Bee::stringListToTextString( Settings::instance().localUser().workgroups(), true ) ),
-                           DispatchToChat, ChatMessage::Connection, false );
-    qDebug() << "Connections are accepted only from these workgroups:" << qPrintable( Settings::instance().localUser().workgroups().join( ", " ) );
-  }
+  // Fork: skip encryption / firewall / workgroup / help-page startup notices so the home
+  // pane only keeps the two network lines users actually care about.
 
   if( Settings::instance().enableFileTransfer() )
     startFileTransferServer();
@@ -317,11 +284,7 @@ bool Core::start()
   qDebug() << "Local user current path:" << qPrintable( Settings::instance().localUser().path() );
 
   checkSavingPaths();
-  dispatchSystemMessage( ID_DEFAULT_CHAT, ID_LOCAL_USER,
-                         tr( "%1 Do you need support? Visit the %2." )
-                         .arg( IconManager::instance().toHtml( "info.png", "*I*" ) )
-                         .arg( QString( "<a href=\"%1\">%2</a>" ).arg( Settings::instance().helpWebSite() ).arg( tr( "help page" ) ) ),
-                         DispatchToChat, ChatMessage::System, false );
+  // Fork: do not inject the "visit the help page" startup notice.
 
   if( Settings::instance().checkNewVersionAtStartup() )
     QTimer::singleShot( 3000, this, SLOT( checkNewVersion() ) );

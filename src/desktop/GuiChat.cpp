@@ -362,34 +362,39 @@ void GuiChat::setupMoreMenu()
 
 void GuiChat::adjustMessageEditHeight()
 {
-  if( !mp_teMessage || !mp_teMessage->isVisible() )
+  if( !mp_teMessage )
     return;
 
   int wrap_width = mp_teMessage->viewport()->width();
   if( wrap_width <= 0 )
-    wrap_width = mp_teMessage->width() - 20;
+    wrap_width = qMax( 40, mp_teMessage->width() - 24 );
   if( wrap_width > 0 )
     mp_teMessage->document()->setTextWidth( wrap_width );
 
+  mp_teMessage->document()->adjustSize();
   int line_height = QFontMetrics( mp_teMessage->font() ).lineSpacing();
-  int doc_height = static_cast<int>( mp_teMessage->document()->size().height() );
-  int min_height = line_height + 10;
-  int max_height = ( line_height * 5 ) + 10;
-  int edit_height = qBound( min_height, doc_height + 10, max_height );
-  mp_teMessage->setFixedHeight( edit_height );
+  int doc_height = qMax( line_height, static_cast<int>( mp_teMessage->document()->size().height() + 0.5 ) );
+  int min_height = line_height + 14;
+  int max_height = ( line_height * 6 ) + 14;
+  int edit_height = qBound( min_height, doc_height + 12, max_height );
+  if( mp_teMessage->height() != edit_height )
+    mp_teMessage->setFixedHeight( edit_height );
   mp_teMessage->setVerticalScrollBarPolicy( edit_height >= max_height ? Qt::ScrollBarAsNeeded : Qt::ScrollBarAlwaysOff );
 
   int frame_height = edit_height;
   if( QWidget* actions_row = mp_frameMessage->findChild<QWidget*>( "GuiChatInputActionsRow" ) )
-    frame_height += actions_row->sizeHint().height();
+    frame_height += actions_row->sizeHint().height() + 4;
   if( QLayout* frame_layout = mp_frameMessage->layout() )
   {
     QMargins margins = frame_layout->contentsMargins();
-    frame_height += margins.top() + margins.bottom();
+    frame_height += margins.top() + margins.bottom() + frame_layout->spacing();
   }
 
-  mp_frameMessage->setMinimumHeight( frame_height );
-  mp_frameMessage->setMaximumHeight( frame_height );
+  if( mp_frameMessage->minimumHeight() != frame_height || mp_frameMessage->maximumHeight() != frame_height )
+  {
+    mp_frameMessage->setMinimumHeight( frame_height );
+    mp_frameMessage->setMaximumHeight( frame_height );
+  }
 
   if( mp_splitter && mp_splitter->count() >= 2 )
   {
@@ -595,6 +600,12 @@ void GuiChat::customContextMenu( const QPoint& p )
 
 bool GuiChat::messageCanBeShowed( const ChatMessage& cm )
 {
+  // Hide "Chat with …" headers and other system noise; keep text / file / voice / image.
+  if( cm.isHeader() )
+    return false;
+  if( cm.isFromSystem() && !( cm.isFileTransfer() || cm.isImagePreview() || cm.isVoice() ) )
+    return false;
+
   if( m_chatId == ID_DEFAULT_CHAT && Settings::instance().showOnlyMessagesInDefaultChat() )
     return cm.isChatActivity() && !Settings::instance().chatMessageFilter().testBit( static_cast<int>( cm.type() ) );
   else
@@ -725,6 +736,16 @@ QString GuiChat::chatMessageToText( const ChatMessage& cm )
   if( !messageCanBeShowed( cm ) )
     return s;
 
+  if( GuiChatMessage::shouldShowCenteredTimestamp( m_renderedLastTimestamp, cm.timestamp() ) )
+  {
+    s += GuiChatMessage::centeredTimestampHtml( cm );
+    m_renderedLastTimestamp = cm.timestamp();
+  }
+  else if( !m_renderedLastTimestamp.isValid() )
+  {
+    m_renderedLastTimestamp = cm.timestamp();
+  }
+
   if( !cm.isFromSystem() )
   {
     User u = UserManager::instance().findUser( cm.userId() );
@@ -733,12 +754,11 @@ QString GuiChat::chatMessageToText( const ChatMessage& cm )
       qWarning() << "User" << cm.userId() << "not found for message:" << qPrintable( cm.message() );
       return "";
     }
-    s = GuiChatMessage::formatMessage( u, cm, m_lastMessageUserId, Settings::instance().chatShowMessageTimestamp(), false, false,
-                                       Settings::instance().showMessagesGroupByUser(), m_chatId == ID_DEFAULT_CHAT ? true : Settings::instance().chatUseYourNameInsteadOfYou(),
-                                       false );
+    s += GuiChatMessage::formatMessage( u, cm, m_lastMessageUserId, false, false, false,
+                                       false, false, false );
   }
   else
-    s = GuiChatMessage::formatSystemMessage( cm, m_lastMessageUserId, Settings::instance().chatShowMessageTimestamp(), false, false );
+    s += GuiChatMessage::formatSystemMessage( cm, m_lastMessageUserId, false, false, false );
 
   m_lastMessageUserId = cm.isImportant() ? ID_IMPORTANT_MESSAGE : cm.userId();
   return s;

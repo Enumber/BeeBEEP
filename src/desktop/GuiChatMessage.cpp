@@ -71,13 +71,34 @@ QString GuiChatMessage::datetimestampToString( const ChatMessage& cm, bool show_
 }
 
 // WeChat-style bubbles: green for your own messages; received messages use a white fill
-// plus a light border so they stay visible on the chat pane's #FFFFFF background
-// (without the border they look like plain unstyled text).
+ // plus a light border so they stay visible on the chat pane's #FFFFFF background
+ // (without the border they look like plain unstyled text).
+ // Always keep bubbles separate (never merged) with a small vertical gap.
 static QString bubbleCellStyle( bool is_own_message )
 {
   if( is_own_message )
-    return QLatin1String( "background-color:#95EC69;border-radius:18px;" );
-  return QLatin1String( "background-color:#F5F5F5;border:1px solid #D9D9D9;border-radius:18px;" );
+    return QLatin1String( "background-color:#95EC69;border-radius:12px;" );
+  return QLatin1String( "background-color:#F5F5F5;border:1px solid #D9D9D9;border-radius:12px;" );
+}
+
+QString GuiChatMessage::centeredTimestampHtml( const ChatMessage& cm )
+{
+  QString ts = GuiChatMessage::datetimestampToString( cm, true, cm.timestamp().date() != QDate::currentDate() );
+  if( ts.isEmpty() )
+    return QString();
+  return QString( "<table width=\"100%\" cellspacing=\"0\" cellpadding=\"6\" border=\"0\"><tr>"
+                  "<td align=\"center\"><font size=\"-1\" color=\"#999999\">%1</font></td>"
+                  "</tr></table>" ).arg( ts );
+}
+
+bool GuiChatMessage::shouldShowCenteredTimestamp( const QDateTime& last_ts, const QDateTime& msg_ts )
+{
+  if( !msg_ts.isValid() )
+    return false;
+  if( !last_ts.isValid() )
+    return true;
+  // Merge timestamps for messages sent within a short window (WeChat-like).
+  return last_ts.secsTo( msg_ts ) >= 180;
 }
 
 QString GuiChatMessage::formatMessage( const User& u, const ChatMessage& cm, VNumber last_user_id, bool show_timestamp, bool show_datestamp,
@@ -115,66 +136,21 @@ QString GuiChatMessage::formatMessage( const User& u, const ChatMessage& cm, VNu
     text_formatted.append( textImportantSuffix() );
   }
 
-  bool append_message_to_previous = show_message_group_by_user && last_user_id == u.id() && !cm.isImportant();
+  Q_UNUSED( show_message_group_by_user );
+  Q_UNUSED( use_your_name );
+  Q_UNUSED( show_timestamp );
+  Q_UNUSED( show_datestamp );
+  Q_UNUSED( skip_system_message );
+  Q_UNUSED( last_user_id );
 
-  QString user_name_to_show = Bee::userNameToShow( u, true );
-  QString date_time_stamp = datetimestampToString( cm, show_timestamp, show_datestamp );
-  QString html_date_time_stamp = date_time_stamp.isEmpty() ? date_time_stamp : QString( "<font color=%1>(%2)</font>" ).arg( Settings::instance().chatSystemTextColor(), date_time_stamp );
-  QString user_name = append_message_to_previous ? QString( "" ) : (u.isLocal() && !use_your_name) ? QObject::tr( "You" ) : (u.isValid() ? user_name_to_show : QObject::tr( "Unknown" ));
-  if( cm.isFromAutoresponder() )
-  {
-    append_message_to_previous = false;
-    user_name = QString( "%1 from %2" ).arg( Settings::instance().autoresponderName(), user_name );
-  }
-
-  QString html_user_name = "";
-  if( !user_name.isEmpty() )
-  {
-    if( Settings::instance().chatUseColoredUserNames() )
-    {
-      if( Bee::isColorVisibleInChat( QColor( u.color() ) ) )
-        html_user_name = QString( "<font color=%1><b>%2</b></font>" ).arg( u.color(), user_name );
-      else
-        html_user_name = QString( "<font color=%1><b>%2</b></font>" ).arg( Settings::instance().chatDefaultUserNameColor(), user_name );
-    }
-    else
-      html_user_name = QString( "<b>%1</b>" ).arg( user_name );
-  }
-
-  // Compact mode (used for previews/printing) and RTL mode keep the original inline layout;
-  // the bubble layout below is only for the normal chat view.
+  // Compact / RTL keep a simple inline layout (previews, print). Names stay out of the
+  // normal bubble view below.
   if( use_chat_compact || Settings::instance().showTextInModeRTL() )
   {
-    QString html_message = "";
-    if( Settings::instance().showTextInModeRTL() )
-    {
-      if( !html_user_name.isEmpty() )
-        html_user_name.append( QString( ":%1" ).arg( QLatin1String( "<br>" ) ) );
-      html_message += QString( "%1 %2 %3" ).arg( html_user_name, html_date_time_stamp, text_formatted );
-    }
-    else
-    {
-      html_message += QString( "%1 %2 %3" ).arg( html_date_time_stamp, (html_user_name.isEmpty() ? QLatin1String( "&nbsp;&nbsp;" ) : html_user_name), text_formatted );
-    }
-
-    if( !use_chat_compact )
-    {
-      if( last_user_id == ID_SYSTEM_MESSAGE )
-      {
-        if( !skip_system_message )
-          html_message.prepend( QLatin1String( "<br>" ) );
-      }
-      else if( last_user_id == ID_IMPORTANT_MESSAGE || cm.isImportant() )
-      {
-        html_message.prepend( QLatin1String( "<br>" ) );
-      }
-      else
-      {
-        if( !append_message_to_previous )
-          html_message.prepend( QLatin1String( "<br>" ) );
-      }
-    }
-
+    QString date_time_stamp = datetimestampToString( cm, true, false );
+    QString html_date_time_stamp = date_time_stamp.isEmpty() ? date_time_stamp
+      : QString( "<font color=%1>(%2)</font>" ).arg( Settings::instance().chatSystemTextColor(), date_time_stamp );
+    QString html_message = QString( "%1 %2" ).arg( html_date_time_stamp, text_formatted );
     html_message += QLatin1String( "<br>" );
     return html_message;
   }
@@ -182,41 +158,16 @@ QString GuiChatMessage::formatMessage( const User& u, const ChatMessage& cm, VNu
   bool is_own_message = u.isLocal();
   QString align = is_own_message ? QLatin1String( "right" ) : QLatin1String( "left" );
 
-  QString bubble_header = "";
-  if( !append_message_to_previous && ( !html_user_name.isEmpty() || !html_date_time_stamp.isEmpty() ) )
-  {
-    bubble_header = QString( "<font size=\"-1\">%1 %2</font><br>" ).arg( html_user_name, html_date_time_stamp );
-  }
-
-  // max-width (not width) is required, not cosmetic: this table has no width of its own so
-  // it shrinks to fit short messages -- that's what makes the colored bubble hug the text
-  // instead of always stretching across the row. But with no upper bound at all, Qt's
-  // table-sizing pass measures a long message with no embedded line breaks (a long word, a
-  // URL, a long paragraph) as one unbroken line and grows the table to fit it, overflowing
-  // the viewport instead of wrapping -- the bubble background either scrolls off past the
-  // edge or Qt drops the rounded-background rendering once the layout overflows. max-width
-  // caps that growth while still letting short bubbles shrink-wrap normally.
-  QString bubble = QString( "<table cellspacing=\"0\" cellpadding=\"8\" border=\"0\" style=\"max-width:70%;\"><tr><td style=\"%1\">%2%3</td></tr></table>" )
-                     .arg( bubbleCellStyle( is_own_message ), bubble_header, text_formatted );
+  // max-width caps growth so long unbroken lines wrap instead of overflowing the viewport.
+  QString bubble = QString( "<table cellspacing=\"0\" cellpadding=\"8\" border=\"0\" style=\"max-width:70%;margin:2px 0;\"><tr><td style=\"%1\">%2</td></tr></table>" )
+                     .arg( bubbleCellStyle( is_own_message ), text_formatted );
 
   QString spacer_td = QLatin1String( "<td width=\"14%\">&nbsp;</td>" );
   QString content_td = QString( "<td align=\"%1\">%2</td>" ).arg( align, bubble );
 
-  QString html_message = QLatin1String( "<table width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\"><tr>" )
-                          + ( is_own_message ? spacer_td + content_td : content_td + spacer_td )
-                          + QLatin1String( "</tr></table>" );
-
-  if( last_user_id == ID_SYSTEM_MESSAGE )
-  {
-    if( !skip_system_message )
-      html_message.prepend( QLatin1String( "<br>" ) );
-  }
-  else if( last_user_id == ID_IMPORTANT_MESSAGE || cm.isImportant() )
-  {
-    html_message.prepend( QLatin1String( "<br>" ) );
-  }
-
-  return html_message;
+  return QLatin1String( "<table width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" style=\"margin:4px 0;\"><tr>" )
+         + ( is_own_message ? spacer_td + content_td : content_td + spacer_td )
+         + QLatin1String( "</tr></table>" );
 }
 
 QString GuiChatMessage::formatSystemMessage( const ChatMessage& cm, VNumber last_user_id, bool show_timestamp, bool show_datestamp, bool use_chat_compact )
@@ -268,6 +219,8 @@ QString GuiChatMessage::chatToHtml( const Chat& c, bool skip_file_transfers, boo
   UserList chat_users;
   QString html_text = "";
   VNumber last_message_user_id = skip_system_message ? 0 : ID_SYSTEM_MESSAGE;
+  QDateTime last_centered_ts;
+  Q_UNUSED( force_timestamp );
 
   if( c.isDefault() )
     chat_users = UserManager::instance().userList();
@@ -278,24 +231,25 @@ QString GuiChatMessage::chatToHtml( const Chat& c, bool skip_file_transfers, boo
 
   foreach( ChatMessage cm, c.messages() )
   {
+    if( cm.isHeader() )
+      continue;
+
     if( cm.isFromSystem() )
     {
-      if( cm.isFileTransfer() || cm.isImagePreview() )
+      // Chat bubbles only keep file / image / voice notices; drop the rest ("Chat with…",
+      // connection spam, etc.).
+      if( !( cm.isFileTransfer() || cm.isImagePreview() || cm.isVoice() ) )
+        continue;
+      if( skip_file_transfers && ( cm.isFileTransfer() || cm.isImagePreview() ) )
+        continue;
+      if( skip_cannot_be_saved_messages && !cm.canBeSaved() )
+        continue;
+      if( !use_chat_compact && GuiChatMessage::shouldShowCenteredTimestamp( last_centered_ts, cm.timestamp() ) )
       {
-        if( skip_file_transfers )
-          continue;
-        if( skip_cannot_be_saved_messages && !cm.canBeSaved() )
-          continue;
-        html_text += formatSystemMessage( cm, last_message_user_id, force_timestamp || Settings::instance().chatShowMessageTimestamp(), force_datestamp, use_chat_compact );
+        html_text += GuiChatMessage::centeredTimestampHtml( cm );
+        last_centered_ts = cm.timestamp();
       }
-      else
-      {
-        if( skip_system_message )
-          continue;
-        if( skip_cannot_be_saved_messages && !cm.canBeSaved() )
-          continue;
-        html_text += formatSystemMessage( cm, last_message_user_id, force_timestamp || Settings::instance().chatShowMessageTimestamp(), force_datestamp, use_chat_compact );
-      }
+      html_text += formatSystemMessage( cm, last_message_user_id, false, force_datestamp, use_chat_compact );
     }
     else
     {
@@ -306,7 +260,12 @@ QString GuiChatMessage::chatToHtml( const Chat& c, bool skip_file_transfers, boo
         if( u.isValid() )
           chat_users.set( u );
       }
-      html_text += formatMessage( u, cm, last_message_user_id, force_timestamp || Settings::instance().chatShowMessageTimestamp(), force_datestamp, skip_system_message, false, true, use_chat_compact );
+      if( !use_chat_compact && GuiChatMessage::shouldShowCenteredTimestamp( last_centered_ts, cm.timestamp() ) )
+      {
+        html_text += GuiChatMessage::centeredTimestampHtml( cm );
+        last_centered_ts = cm.timestamp();
+      }
+      html_text += formatMessage( u, cm, last_message_user_id, false, force_datestamp, skip_system_message, false, true, use_chat_compact );
     }
     last_message_user_id = cm.isImportant() ? ID_IMPORTANT_MESSAGE : cm.userId();
   }

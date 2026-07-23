@@ -1606,7 +1606,7 @@ void Settings::loadCommonSettings( QSettings* user_ini )
   if( m_showChatsOnConnection && m_showUsersOnConnection )
     m_showUsersOnConnection = false;
   m_hideEmptyChatsInList = commonValue( system_rc, user_ini, "HideEmptyChatsInList", m_hideEmptyChatsInList ).toBool();
-  m_enableMaximizeButton = commonValue( system_rc, user_ini, "EnableMaximizeButton", false ).toBool();
+  m_enableMaximizeButton = commonValue( system_rc, user_ini, "EnableMaximizeButton", true ).toBool();
 #if QT_VERSION > 0x050000
   m_useDarkStyle = user_ini->value( "UseDarkStyle", m_useDarkStyle ).toBool();
   m_useDarkStyleAuto = user_ini->value( "UseDarkStyleAuto", m_useDarkStyleAuto ).toBool();

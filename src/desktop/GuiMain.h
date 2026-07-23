@@ -91,6 +91,8 @@ private slots:
   void showAbout();
   void showLicense();
   void showAboutQt();
+  void showSettingsWindow();
+  void showHelpWindow();
   void onUserChanged( const User& );
   void showWritingUser( const User&, VNumber );
   void onUserRemoved( const User& );

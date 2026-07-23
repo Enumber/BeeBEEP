@@ -652,8 +652,8 @@ void Core::addListToSavedChats()
                              DispatchToChat, ChatMessage::System, false );
     }
     loading_status = tr( "%1 saved chats are added to history" ).arg( bscl->savedChats().size() );
-    dispatchSystemMessage( ID_DEFAULT_CHAT, ID_LOCAL_USER, QString( "%1 %2." ).arg( IconManager::instance().toHtml( "saved-chat.png", "*H*" ), loading_status ),
-                           DispatchToChat, ChatMessage::System, false );
+    qDebug() << qPrintable( loading_status );
+    // Fork: do not surface "N saved chats…" in the home status pane.
   }
 
   if( bscl->unsentMessages().size() > 0 )
