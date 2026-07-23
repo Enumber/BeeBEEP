@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build (Qt 5)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Qt 5 build dependencies
+        # 除了 Qt 本身，还要 X11/xcb 那几个开发包——BeeApplication.cpp 直接
+        # include 了 <X11/Xlib.h>、<xcb/xcb.h>、<xcb/screensaver.h>（用来检测
+        # 屏保状态），qxt.pri 里还有 `QT += x11extras`（全局热键）。
+        # 开发机上这些通常早就装齐了，只有 CI 的干净环境才暴露得出来。
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential qtbase5-dev qtbase5-dev-tools qtmultimedia5-dev \
+            qttools5-dev-tools libqt5svg5-dev libqt5x11extras5-dev \
+            libx11-dev libxcb1-dev libxcb-screensaver0-dev
+
+      - name: Build the main program
+        # 只编 src/。工程是 `CONFIG += ordered` 的 subdirs，plugins/ 下的
+        # textmarker 插件 moc 报 "Undefined interface" —— 那是 fork 之前就存在的
+        # 上游问题，不影响主程序；跟着一起编只会让 CI 永远是红的。
+        run: |
+          mkdir -p build/release test
+          cd src
+          qmake -o Makefile src.pro
+          make -j"$(nproc)"
+
+      - name: Check the binary was produced
+        run: |
+          test -x test/beebeep
+          file test/beebeep
+          ls -la test/beebeep
+
+  encoding:
+    name: Encoding check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # 这个 fork 往界面里加了大量中文串。任何一个源文件不是合法 UTF-8，
+      # 用户看到的就是乱码，而这类问题编译期不会报错。
+      - name: All tracked text files must be valid UTF-8
+        run: |
+          fail=0
+          while IFS= read -r f; do
+            case "$f" in
+              *.cpp|*.h|*.pro|*.pri|*.md|*.txt|*.ui|*.qrc|*.sh|*.yml)
+                iconv -f UTF-8 -t UTF-8 "$f" >/dev/null 2>&1 || {
+                  echo "not valid UTF-8: $f"; fail=1; }
+                ;;
+            esac
+          done < <(git ls-files)
+          exit $fail
+
+  licence:
+    name: GPL-3 compliance
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # 这是 GPL-3 的修改版。这几样东西一旦被谁不小心删掉，分发就不再合规了，
+      # 所以让 CI 盯着：许可证全文、原作者版权声明、以及 §5(a) 要求的修改记录。
+      - name: Required licence files are present
+        run: |
+          test -s COPYING
+          test -s COPYRIGHT.txt
+          test -s MODIFICATIONS.md
+          grep -q "GNU GENERAL PUBLIC LICENSE" COPYING
+          grep -q "Marco Mastroddi" COPYRIGHT.txt
+          grep -q "Marco Mastroddi" MODIFICATIONS.md
+          echo "licence files OK"
+
+      - name: The program identifies itself as a modified version
+        run: |
+          grep -q "BEEBEEP_FORK_NAME" src/core/Version.h
+          grep -q "modified version of BeeBEEP" src/desktop/GuiMain.cpp
+          echo "modified-version notice OK"

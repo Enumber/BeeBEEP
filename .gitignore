@@ -1,0 +1,22 @@
+*.pro.user
+
+# 构建产物（qmake 生成，不应提交）
+Makefile
+src/Makefile
+plugins/Makefile
+plugins/*/Makefile
+.qmake.stash
+build/
+test/beebeep
+test/*.so*
+*.o
+moc_*.cpp
+qrc_*.cpp
+ui_*.h
+
+# 运行编译产物时程序在自己旁边写下的运行期文件（配置、缓存、下载目录）
+test/beebeep.dat
+test/beebeep.ini
+test/beebeep.off
+test/cache/
+test/download/
