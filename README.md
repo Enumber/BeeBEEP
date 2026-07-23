@@ -68,7 +68,7 @@ bash install.sh --uninstall         # remove icons / menu entry / autostart
 bash install.sh --help              # usage
 ```
 
-Piped or flag-driven runs never ask anything. `--uninstall` only removes what the matching
+Piped or flag-driven runs never ask anything. `--uninstall` (GUI confirmation when a display is available) only removes what the matching
 mode installed, so to undo a system install use `bash install.sh --system --uninstall`; when
 `--prefix` or `--system` is given alongside `--uninstall`, the copied program directory is
 deleted too.
